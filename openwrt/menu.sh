@@ -28,6 +28,7 @@ BASE_URL="https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/open
 SCRIPTS=(
     "check_environment.sh"     # 检查系统环境
     "install_singbox.sh"       # 安装 Sing-box
+    "migrate_114.sh"
     "apply_subscription.sh"
     "manual_input.sh"          # 手动输入配置
     "manual_update.sh"         # 手动更新配置

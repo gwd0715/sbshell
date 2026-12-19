@@ -41,7 +41,18 @@ bash <(curl -sL https://gh-proxy.com/https://raw.githubusercontent.com/gwd0715/D
 
 ## 适配配置文件：
 
-### 稳定版(1.11)：  
+### sing-box 1.14
+
+- [TUN 模板](https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/config_template/config_tun_1.14.json)
+- [TProxy 模板](https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/config_template/config_tproxy_1.14.json)
+
+模板需经订阅后端填充节点。使用 1.14 前请备份原内核、配置和脚本，安装 Bash 和 jq，并确认 `sing-box version`。更新脚本不会自动升级内核。
+
+OpenWrt 使用本仓库 main 分支的旧版 TUN 或 TProxy 模板地址时，1.14 更新流程会通过 `migrate_114.sh` 转换下载结果。使用第三方模板时请自行确认格式。新版模板已启用乐观 DNS 缓存，允许在后台刷新时使用过期不超过 1 分钟的缓存结果。
+
+如需应用本机规则，可在路由器上保存 `/etc/sing-box/local.jq`。过滤器在私人节点合并后执行，应输出单个配置对象。请将私人节点和本机规则留在路由器上。可执行 `bash /etc/sing-box/scripts/apply_subscription.sh preview` 下载、合并并校验配置，预检不会替换运行配置或重启服务。
+
+### sing-box 1.11 旧版模板
 
 tproxy：  
 https://gh-proxy.com/https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/config_template/config_tproxy.json

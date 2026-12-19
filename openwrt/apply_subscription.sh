@@ -62,6 +62,17 @@ if [[ -e private.conf ]]; then
     ' "$work/new" > "$work/merged"
     mv "$work/merged" "$work/new"
 fi
+# 旧的订阅转换后端仍可能返回旧格式。只对本仓库的旧模板启用迁移。
+if [[ ${1:-} != current && $template =~ /gwd0715/sbshell/(refs/heads/)?main/config_template/config_(tun|tproxy)\.json$ ]] &&
+   [[ $(sing-box version | head -n1) == "sing-box version 1.14."* ]]; then
+    bash /etc/sing-box/scripts/migrate_114.sh "$work/new" > "$work/migrated"
+    mv "$work/migrated" "$work/new"
+fi
+# 可选的本机 sing-box 配置调整，在订阅和私人节点合并后执行。
+if [[ -f local.jq ]]; then
+    jq -e -f local.jq "$work/new" > "$work/adjusted"
+    mv "$work/adjusted" "$work/new"
+fi
 sing-box check -c "$work/new"
 [[ ${1:-} != preview ]] || exit 0
 rollback=yes
