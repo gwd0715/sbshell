@@ -113,29 +113,4 @@ else
     echo "配置文件地址: $TEMPLATE_URL"
 fi
 
-# 构建完整的配置文件URL
-FULL_URL="${BACKEND_URL}/config/${SUBSCRIPTION_URL}&file=${TEMPLATE_URL}"
-echo "生成完整订阅链接: $FULL_URL"
-
-# 备份现有配置文件
-[ -f "/etc/sing-box/config.json" ] && cp /etc/sing-box/config.json /etc/sing-box/config.json.backup
-
-if curl -L --connect-timeout 10 --max-time 30 "$FULL_URL" -o /etc/sing-box/config.json; then
-    echo -e "${GREEN}配置文件更新成功!${NC}"
-    if ! sing-box check -c /etc/sing-box/config.json; then
-        echo -e "${RED}配置文件验证失败，恢复备份...${NC}"
-        [ -f "/etc/sing-box/config.json.backup" ] && cp /etc/sing-box/config.json.backup /etc/sing-box/config.json
-    fi
-else
-    echo -e "${RED}配置文件下载失败，恢复备份...${NC}"
-    [ -f "/etc/sing-box/config.json.backup" ] && cp /etc/sing-box/config.json.backup /etc/sing-box/config.json
-fi
-
-# 重启sing-box并检查启动状态
-/etc/init.d/sing-box start
-
-if /etc/init.d/sing-box status | grep -q "running"; then
-    echo -e "${GREEN}sing-box 启动成功${NC}"
-else
-    echo -e "${RED}sing-box 启动失败${NC}"
-fi
+exec bash /etc/sing-box/scripts/apply_subscription.sh

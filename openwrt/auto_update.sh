@@ -5,39 +5,12 @@ CYAN='\033[0;36m'
 RED='\033[0;31m'
 NC='\033[0m' # 无颜色
 
-# 手动输入的配置文件
-MANUAL_FILE="/etc/sing-box/manual.conf"
-
-# 创建定时更新脚本
-cat > /etc/sing-box/update-singbox.sh <<EOF
+set -e
+cat > /etc/sing-box/update-singbox.sh <<'EOF'
 #!/bin/bash
-
-# 读取手动输入的配置参数
-BACKEND_URL=\$(grep BACKEND_URL $MANUAL_FILE | cut -d'=' -f2-)
-SUBSCRIPTION_URL=\$(grep SUBSCRIPTION_URL $MANUAL_FILE | cut -d'=' -f2-)
-TEMPLATE_URL=\$(grep TEMPLATE_URL $MANUAL_FILE | cut -d'=' -f2-)
-# 构建完整的配置文件URL
-FULL_URL="\${BACKEND_URL}/config/\${SUBSCRIPTION_URL}&file=\${TEMPLATE_URL}"
-
-# 备份现有配置文件
-[ -f "/etc/sing-box/config.json" ] && cp /etc/sing-box/config.json /etc/sing-box/config.json.backup
-
-# 下载并验证新配置文件
-if curl -L --connect-timeout 10 --max-time 30 "\$FULL_URL" -o /etc/sing-box/config.json; then
-    if ! sing-box check -c /etc/sing-box/config.json; then
-        echo "新配置文件验证失败，恢复备份..."
-        [ -f "/etc/sing-box/config.json.backup" ] && cp /etc/sing-box/config.json.backup /etc/sing-box/config.json
-    fi
-else
-    echo "下载配置文件失败，恢复备份..."
-    [ -f "/etc/sing-box/config.json.backup" ] && cp /etc/sing-box/config.json.backup /etc/sing-box/config.json
-fi
-
-# 重启 sing-box 服务
-/etc/init.d/sing-box restart
+exec bash /etc/sing-box/scripts/apply_subscription.sh
 EOF
-
-chmod a+x /etc/sing-box/update-singbox.sh
+chmod 700 /etc/sing-box/update-singbox.sh
 
 while true; do
     echo -e "${CYAN}请选择操作:${NC}"

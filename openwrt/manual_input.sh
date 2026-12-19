@@ -84,35 +84,9 @@ EOF
 
         echo "手动输入的配置已更新"
 
-        # 构建完整的配置文件URL
-        if [ -n "$BACKEND_URL" ] && [ -n "$SUBSCRIPTION_URL" ]; then
-            FULL_URL="${BACKEND_URL}/config/${SUBSCRIPTION_URL}&file=${TEMPLATE_URL}"
-        else
-            FULL_URL="${TEMPLATE_URL}"
-        fi
-        echo "生成完整订阅链接: $FULL_URL"
-
-        while true; do
-            # 下载并验证配置文件
-            if curl -L --connect-timeout 10 --max-time 30 "$FULL_URL" -o "$CONFIG_FILE"; then
-                echo "配置文件下载完成"
-                if sing-box check -c "$CONFIG_FILE"; then
-                    echo -e "${GREEN}配置文件验证成功！${NC}"
-                    break
-                else
-                    echo -e "${RED}配置文件验证失败${NC}"
-                    read -rp "是否重试下载？(y/n): " retry_choice
-                    if [[ "$retry_choice" =~ ^[Nn]$ ]]; then
-                        exit 1
-                    fi
-                fi
-            else
-                echo "配置文件下载失败"
-                read -rp "下载失败，是否重试？(y/n): " retry_choice
-                if [[ "$retry_choice" =~ ^[Nn]$ ]]; then
-                    exit 1
-                fi
-            fi
+        until bash /etc/sing-box/scripts/apply_subscription.sh setup; do
+            read -rp "更新失败，是否重试？(y/n): " retry_choice
+            [[ "$retry_choice" =~ ^[Yy]$ ]] || exit 1
         done
 
         break
