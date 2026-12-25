@@ -316,15 +316,7 @@
       { "clash_mode": "global", "outbound": "GLOBAL" },
       { "port_range": "3000:", "outbound": "➡️ 直连" },
       {
-        "domain_keyword": [
-          "pttime",
-          "pthome",
-          "m-team",
-          "iyuu",
-          "fixtime",
-          "mushroomtracker",
-          "btc620"
-        ],
+        "domain_keyword": ["pttime", "pthome", "m-team", "iyuu", "fixtime"],
         "outbound": "➡️ 直连"
       },
       {
