@@ -122,13 +122,12 @@ dashboard() {
     memory=$(awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {avail=$2; seen=1}
         END {if (total>0 && seen && avail<=total) printf "%d/%d MiB", (total-avail)/1024,total/1024}' /proc/meminfo 2>/dev/null)
     uptime=$(awk '$1>0 {printf "%dd %02d:%02d:%02d",int($1/86400),int($1/3600)%24,int($1/60)%60,int($1)%60}' /proc/uptime 2>/dev/null)
-    heading "运行概览"
-    row "设备  ${device:-未知}" "" "架构  ${arch:-未知}" ""
-    row "系统  $os" "" "Linux   ${linux:-未知}" ""
-    row "内核  ${version:-未知}" "" "脚本  $build" "$gray"
-    row "服务  $service" "$service_color" "自启  $boot" "$boot_color"
-    row "模式  ${mode:-未知}" "" "定时更新  $schedule" "$gray"
-    row "内存  ${memory:-未知}" "" "进程内存  ${rss:-未知}" ""
-    row "开机  ${uptime:-未知}" "" "运行时长  ${elapsed:-未知}" ""
-    row "内核更新  $core_update" "$core_color" "脚本更新  $script_update" "$script_color"
+    heading "提交 $build"
+    summary_line "${device:-未知} (${arch:-未知})" "" "$os" "" "Linux ${linux:-未知}" "$gray"
+    summary_line "sing-box ${version:-未知}" "" "$service" "$service_color" \
+        "${mode:-模式未知}" "" "自启 $boot" "$boot_color"
+    summary_line "系统内存 ${memory:-未知}" "" "进程内存 ${rss:-未知}" ""
+    summary_line "开机时长 ${uptime:-未知}" "" "运行时长 ${elapsed:-未知}" ""
+    summary_line "内核更新 $core_update" "$core_color" "脚本更新 $script_update" "$script_color" \
+        "定时更新 $schedule" "$gray"
 }

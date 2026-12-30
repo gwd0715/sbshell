@@ -18,36 +18,43 @@ source ./status.sh
 
 main_page() {
     dashboard
-    section '服务管理'
-    row ' 1  启动' "$green" ' 2  停止' "$red"
-    row ' 3  重启' "$yellow" ' 4  开机自启' ""
+    separator
+    section '服务管理' first
+    command_line 1 启动 "$green" 2 停止 "$red"
+    command_line 3 重启 "$yellow" 4 开机自启 ""
     section '配置与网络'
-    row ' 5  订阅管理' "" ' 6  配置管理' ""
-    row ' 7  分流规则' "" ' 8  DNS 与 IPv6' ""
-    row ' 9  代理模式' "" '10  控制面板' ""
+    command_line 5 订阅管理 "" 6 配置管理 ""
+    command_line 7 分流规则 "" 8 'DNS 与 IPv6' ""
+    command_line 9 代理模式 "" 10 控制面板 ""
     section '更新与维护'
-    row '11  内核管理' "" '12  脚本更新' ""
-    row '13  网络诊断' "" '14  运行日志' ""
-    row '15  备份恢复' "" '16  高级设置' ""
-    row '88  卸载 SBShell' "$red" ' 0  退出' "$gray"
+    command_line 11 内核管理 "" 12 脚本更新 ""
+    command_line 13 网络诊断 "" 14 运行日志 ""
+    command_line 15 备份恢复 "" 16 高级设置 ""
+    if (( compact )); then
+        printf '\n'
+        command_line 0 退出 "$gray" 88 '卸载 SBShell' "$red"
+    else
+        command_line 88 '卸载 SBShell' "$red"
+        printf '\n'
+        command_line 0 退出 "$gray"
+    fi
     prompt
 }
 
 # 选项仅从固定列表生成。用户输入按字符串匹配，不参与命令拼接。
 submenu() {
-    local title=$1 i a b
+    local title=$1 i=1
     shift
-    heading "$title"
-    border ├ ┤
-    for ((i=1; i<=$#; i+=2)); do
-        printf -v a ' %d  %s' "$i" "${!i}"
-        if (( i < $# )); then
-            local j=$((i+1))
-            printf -v b ' %d  %s' "$j" "${!j}"
-            row "$a" "" "$b" ""
-        else row "$a" ""; fi
+    heading '操作菜单'
+    section "$title"
+    while (( $# >= 2 )); do
+        command_line "$i" "$1" "" "$((i+1))" "$2" ""
+        i=$((i+2))
+        shift 2
     done
-    row ' 0  返回主菜单' "$gray"
+    if (( $# )); then command_line "$i" "$1" ""; fi
+    printf '\n'
+    command_line 0 返回主菜单 "$gray"
     prompt
 }
 
