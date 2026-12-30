@@ -1,0 +1,16 @@
+# 本机配置及凭据
+.DS_Store
+config.json
+config.json.backup
+*.conf
+*.secret
+local.jq
+office*.json
+network.json
+upstream.json
+cache.db*
+backups/
+*.pem
+*.key
+.env
+.env.*

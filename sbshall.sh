@@ -1,25 +1,10 @@
 #!/bin/bash
-# 定义主脚本的下载URL
-DEBIAN_MAIN_SCRIPT_URL="https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/debian/menu.sh"
-OPENWRT_MAIN_SCRIPT_URL="https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/openwrt/menu.sh"
- 
-# 脚本下载目录
-SCRIPT_DIR="/etc/sing-box/scripts"
-
-# 定义颜色
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-RED='\033[0;31m'
-NC='\033[0m' # 无颜色
-
-# 检查系统是否支持
-if [[ "$(uname -s)" != "Linux" ]]; then
-    echo -e "${RED}当前系统不支持运行此脚本。${NC}"
-    exit 1
-fi
-
-# 检查发行版并下载相应的主脚本
-if grep -qi 'debian\|ubuntu\|armbian' /etc/os-release; then
+# OpenWrt 使用独立版本目录。Debian 继续使用原菜单。
+if [[ ! -f /etc/openwrt_release ]] && ! grep -qi openwrt /etc/os-release; then
+    grep -qi 'debian\|ubuntu\|armbian' /etc/os-release || exit 1
+    SCRIPT_DIR=/etc/sing-box/scripts
+    DEBIAN_MAIN_SCRIPT_URL=https://raw.githubusercontent.com/gwd0715/sbshell/refs/heads/main/debian/menu.sh
+    GREEN= YELLOW= RED= NC=
     echo -e "${GREEN}系统为Debian/Ubuntu/Armbian,支持运行此脚本。${NC}"
     MAIN_SCRIPT_URL="$DEBIAN_MAIN_SCRIPT_URL"
     DEPENDENCIES=("wget" "nftables")
@@ -67,61 +52,96 @@ if grep -qi 'debian\|ubuntu\|armbian' /etc/os-release; then
             fi
         fi
     done
-elif grep -qi 'openwrt' /etc/os-release; then
-    echo -e "${GREEN}系统为OpenWRT,支持运行此脚本。${NC}"
-    MAIN_SCRIPT_URL="$OPENWRT_MAIN_SCRIPT_URL"
-    DEPENDENCIES=("nftables")
 
-    # 检查并安装缺失的依赖项
-    for DEP in "${DEPENDENCIES[@]}"; do
-        if [ "$DEP" == "nftables" ]; then
-            CHECK_CMD="nft --version"
-        fi
+    sudo mkdir -p "$SCRIPT_DIR" || exit 1
+    sudo chown "$(whoami)":"$(whoami)" "$SCRIPT_DIR" || exit 1
+    wget -q -O "$SCRIPT_DIR/menu.sh" "$MAIN_SCRIPT_URL" || exit 1
+    exec bash "$SCRIPT_DIR/menu.sh"
+fi
 
-        if ! $CHECK_CMD &> /dev/null; then
-            echo -e "${RED}$DEP 未安装。${NC}"
-            read -rp "是否安装 $DEP?(y/n): " install_dep
-            if [[ "$install_dep" =~ ^[Yy]$ ]]; then
-                opkg update
-                opkg install "$DEP"
-                if ! $CHECK_CMD &> /dev/null; then
-                    echo -e "${RED}安装 $DEP 失败，请手动安装 $DEP 并重新运行此脚本。${NC}"
-                    exit 1
-                fi
-                echo -e "${GREEN}$DEP 安装成功。${NC}"
-            else
-                echo -e "${RED}由于未安装 $DEP,脚本无法继续运行。${NC}"
-                exit 1
-            fi
-        fi
+set -euo pipefail
+umask 077
+(( EUID == 0 )) || { echo '请使用 root'; exit 1; }
+for tool in curl jq sha1sum sha256sum cmp mktemp; do
+    command -v "$tool" >/dev/null || { echo "缺少 $tool"; exit 1; }
+done
+root=/etc/sbshell
+repo=gwd0715/sbshell
+[[ ! -L $root && ! -L $root/releases ]] || exit 1
+mkdir -p "$root/releases"
+lock=/var/run/sbshell.lock
+mkdir "$lock" || { echo '已有操作正在进行'; exit 1; }
+stage=
+trap '[[ -z $stage ]] || rm -rf "$stage"; rmdir "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+stage=$(mktemp -d "$root/.install.XXXXXX")
+fetch() {
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
+        --connect-timeout 10 --max-time 90 "$1" -o "$2"
+}
+sha=${1:-}
+if [[ $sha == previous ]]; then
+    sha=$(cat "$root/previous")
+else
+    if [[ -z $sha ]]; then
+        fetch "https://api.github.com/repos/$repo/commits/main" "$stage/main"
+        sha=$(jq -er .sha "$stage/main")
+    fi
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo '需要完整提交 SHA'; exit 1; }
+    fetch "https://api.github.com/repos/$repo/git/trees/$sha?recursive=1" "$stage/tree"
+    jq -er 'select(.truncated==false) | .tree[] |
+        select(.type=="blob" and (.path=="sbshall.sh" or (.path|startswith("openwrt/")))) |
+        [.sha,.path] | @tsv' "$stage/tree" > "$stage/list"
+    mkdir -p "$stage/package/openwrt"
+    while read -r hash file; do
+        [[ $file == sbshall.sh || $file =~ ^openwrt/[a-zA-Z0-9_.-]+$ ]] || exit 1
+        dest="$stage/package/$file"
+        fetch "https://raw.githubusercontent.com/$repo/$sha/$file" "$dest"
+        actual=$({ printf 'blob %d\0' "$(wc -c < "$dest")"; cat "$dest"; } | sha1sum)
+        [[ ${actual%% *} == "$hash" ]] || { echo "校验失败 $file"; exit 1; }
+    done < "$stage/list"
+    for f in menu.sh common.sh apply_subscription.sh migrate_114.sh policy.jq install_singbox.sh \
+        update_scripts.sh check_environment.sh check_config.sh backup.sh service.sh firewall.sh \
+        manual_input.sh set_defaults.sh configure_tproxy.sh clean_nft.sh auto_update.sh update_ui.sh \
+        sing-box.init tproxy.init; do
+        [[ -s $stage/package/openwrt/$f ]] || { echo "版本不兼容，缺少 $f"; exit 1; }
     done
+    if [[ -d $root/releases/$sha ]]; then
+        while read -r hash file; do
+            cmp -s "$stage/package/$file" "$root/releases/$sha/$file" || { echo "本机版本文件已变化 $file"; exit 1; }
+        done < "$stage/list"
+    else
+        mv "$stage/package" "$root/releases/$sha"
+    fi
+fi
+[[ $sha =~ ^[0-9a-f]{40}$ && -s $root/releases/$sha/openwrt/menu.sh ]] || exit 1
+cat > "$stage/launcher" <<'EOF'
+#!/bin/bash
+# sbshell release launcher
+set -eu
+sha=$(cat /etc/sbshell/current)
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 1
+exec bash "/etc/sbshell/releases/$sha/openwrt/menu.sh" "$@"
+EOF
+if [[ -e /usr/bin/sb ]] && ! grep -q 'sbshell release launcher' /usr/bin/sb; then
+    echo '已保留原 sb，请使用 /usr/bin/sbshell'
 else
-    echo -e "${RED}当前系统不是Debian/Ubuntu/Armbian/OpenWRT,不支持运行此脚本。${NC}"
-    exit 1
+    [[ -e /usr/bin/sb || -L /usr/bin/sb ]] || ln -s sbshell /usr/bin/sb
 fi
-
-# 确保脚本目录存在并设置权限
-if grep -qi 'openwrt' /etc/os-release; then
-    mkdir -p "$SCRIPT_DIR"
-else
-    sudo mkdir -p "$SCRIPT_DIR"
-    sudo chown "$(whoami)":"$(whoami)" "$SCRIPT_DIR"
+if [[ -e /usr/bin/sbshell ]] && ! grep -q 'sbshell release launcher' /usr/bin/sbshell; then
+    echo '已有其他 /usr/bin/sbshell，取消安装'; exit 1
 fi
-
-# 下载并执行主脚本
-if grep -qi 'openwrt' /etc/os-release; then
-    curl -s -o "$SCRIPT_DIR/menu.sh" "$MAIN_SCRIPT_URL"
-else
-    wget -q -O "$SCRIPT_DIR/menu.sh" "$MAIN_SCRIPT_URL"
+launcher=$(mktemp /usr/bin/.sbshell.XXXXXX)
+cp "$stage/launcher" "$launcher"
+chmod 700 "$launcher"
+mv -f "$launcher" /usr/bin/sbshell
+if [[ -s $root/current && $(cat "$root/current") != "$sha" ]]; then
+    cp "$root/current" "$stage/previous"
+    mv -f "$stage/previous" "$root/previous"
 fi
-
-echo -e "${GREEN}脚本下载中,请耐心等待...${NC}"
-echo -e "${YELLOW}注意:安装更新singbox尽量使用代理环境,运行singbox切记关闭代理!${NC}"
-
-if ! [ -f "$SCRIPT_DIR/menu.sh" ]; then
-    echo -e "${RED}下载主脚本失败,请检查网络连接。${NC}"
-    exit 1
+echo "$sha" > "$stage/current"
+mv -f "$stage/current" "$root/current"
+echo "已切换到 $sha，请重新运行 sbshell。未改动内核、服务和配置。"
+if [[ -e /etc/sing-box/scripts/menu.sh ]]; then
+    echo '发现旧脚本，请检查旧 sb 别名及 cron，菜单中可迁移订阅任务。'
 fi
-
-chmod +x "$SCRIPT_DIR/menu.sh"
-bash "$SCRIPT_DIR/menu.sh"
