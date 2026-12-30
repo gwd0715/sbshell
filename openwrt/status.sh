@@ -16,17 +16,22 @@ check_updates() {
 }
 # 读取机型和系统版本时禁止终端控制序列。
 platform() {
-    local gl= release=
+    local LC_ALL=C gl= release=
     device=未知
     if [[ -r /tmp/sysinfo/model ]]; then
-        device=$(LC_ALL=C tr -cd '[:print:]' < /tmp/sysinfo/model)
+        # 精简版 BusyBox tr 可能未编入字符类支持，用 Bash 自身校验。
+        device=$(< /tmp/sysinfo/model)
+        [[ $device != *[![:print:]]* ]] || device=未知
         if [[ $device =~ ^GL\.iNet[[:space:]]+(GL-)?([A-Za-z0-9-]+), ]]; then
             device=GL-${BASH_REMATCH[2]}
         fi
     fi
     arch=$(uname -m 2>/dev/null)
     linux=$(uname -r 2>/dev/null)
-    if [[ -r /etc/glversion ]]; then gl=$(LC_ALL=C tr -cd '[:alnum:]._ -' </etc/glversion); fi
+    if [[ -r /etc/glversion ]]; then
+        gl=$(< /etc/glversion)
+        [[ $gl =~ ^[0-9][a-zA-Z0-9._-]*$ ]] || gl=
+    fi
     if [[ -r /etc/openwrt_release ]]; then
         release=$(sed -n "s/^DISTRIB_RELEASE=['\"]\{0,1\}\([a-zA-Z0-9._-]*\).*/\1/p" /etc/openwrt_release)
     fi
