@@ -106,6 +106,11 @@ else
         sing-box.init tproxy.init; do
         [[ -s $stage/package/openwrt/$f ]] || { echo "版本不兼容，缺少 $f"; exit 1; }
     done
+    if grep -Fq 'source ./display.sh' "$stage/package/openwrt/menu.sh"; then
+        for f in display.sh status.sh logs.sh uninstall.sh; do
+            [[ -s $stage/package/openwrt/$f ]] || { echo "菜单不完整，缺少 $f"; exit 1; }
+        done
+    fi
     if [[ -d $root/releases/$sha ]]; then
         while read -r hash file; do
             cmp -s "$stage/package/$file" "$root/releases/$sha/$file" || { echo "本机版本文件已变化 $file"; exit 1; }

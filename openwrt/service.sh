@@ -30,6 +30,15 @@ case ${1:-} in
         healthy || fail '服务启动失败'
         undo=
         ;;
+    restart)
+        adopted
+        running || fail '服务未运行，请选择启动'
+        check_config config.json
+        preflight config.json
+        confirm '重启 sing-box 将短暂中断代理，可能影响远程连接。'
+        "$INIT" restart || fail 'procd 未能重启服务，请查看日志'
+        healthy || fail '重启后服务未通过健康检查，请查看日志'
+        ;;
     stop)
         adopted
         confirm '停止 sing-box 可能中断远程连接。'
