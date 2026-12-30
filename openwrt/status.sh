@@ -104,25 +104,32 @@ read_updates() {
         fi
     fi
 }
-dashboard() {
-    local mode memory uptime version pid
+read_overview() {
+    local pid
     platform
     read_service
-    read_schedule
     mode=$(mode_of "$CONF/config.json" 2>/dev/null)
     if [[ $mode == TUN && -n $pid ]] && grep -qs '^iff:' /proc/"$pid"/fdinfo/*; then
-        mode='TUN (接口已开)'
+        mode=TUN
     elif [[ $mode == TProxy && -n $pid ]] && nft list chain inet sbshell_tp lan >/dev/null 2>&1; then
-        mode='TProxy (规则已载入)'
+        mode=TProxy
     elif [[ -n $mode ]]; then
         mode="$mode (配置)"
+    else
+        mode=模式未知
     fi
     version=$("$BIN" version 2>/dev/null | awk 'NR==1 && $1=="sing-box" && $2=="version" && $3~/^[0-9a-zA-Z._+-]+$/ {print $3}')
+}
+
+dashboard() {
+    local memory uptime
+    read_overview
+    read_schedule
     read_updates
     memory=$(awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {avail=$2; seen=1}
         END {if (total>0 && seen && avail<=total) printf "%d/%d MiB", (total-avail)/1024,total/1024}' /proc/meminfo 2>/dev/null)
     uptime=$(awk '$1>0 {printf "%dd %02d:%02d:%02d",int($1/86400),int($1/3600)%24,int($1/60)%60,int($1)%60}' /proc/uptime 2>/dev/null)
-    heading "提交 $build"
+    summary_line "SBShell v2.0" "$purple" "提交 $build" "$gray"
     summary_line "${device:-未知} (${arch:-未知})" "" "$os" "" "Linux ${linux:-未知}" "$gray"
     summary_line "sing-box ${version:-未知}" "" "$service" "$service_color" \
         "${mode:-模式未知}" "" "自启 $boot" "$boot_color"

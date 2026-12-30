@@ -16,63 +16,86 @@ set +e
 source ./display.sh
 source ./status.sh
 
-main_page() {
-    dashboard
-    separator
-    section '服务管理' first
-    command_line 1 启动 "$green" 2 停止 "$red"
-    command_line 3 重启 "$yellow" 4 开机自启 ""
-    section '配置与网络'
-    command_line 5 订阅管理 "" 6 配置管理 ""
-    command_line 7 分流规则 "" 8 'DNS 与 IPv6' ""
-    command_line 9 代理模式 "" 10 控制面板 ""
-    section '更新与维护'
-    command_line 11 内核管理 "" 12 脚本更新 ""
-    command_line 13 网络诊断 "" 14 运行日志 ""
-    command_line 15 备份恢复 "" 16 高级设置 ""
-    if (( compact )); then
-        printf '\n'
-        command_line 0 退出 "$gray" 88 '卸载 SBShell' "$red"
-    else
-        command_line 88 '卸载 SBShell' "$red"
-        printf '\n'
-        command_line 0 退出 "$gray"
-    fi
-    prompt
+# 每项绑定固定动作，冒号表示下一页。用户输入只用来选择索引。
+item() {
+    labels+=("$1")
+    actions+=("$2")
+    hints+=("${3:-}")
+    short_hints+=("${4:-}")
 }
-
-# 选项仅从固定列表生成。用户输入按字符串匹配，不参与命令拼接。
-submenu() {
-    local title=$1 i=1
-    shift
-    heading '操作菜单'
-    section "$title"
-    while (( $# >= 2 )); do
-        command_line "$i" "$1" "" "$((i+1))" "$2" ""
-        i=$((i+2))
-        shift 2
-    done
-    if (( $# )); then command_line "$i" "$1" ""; fi
-    printf '\n'
-    command_line 0 返回主菜单 "$gray"
-    prompt
-}
-
-show_page() {
+load_page() {
+    labels=(); actions=(); hints=(); short_hints=()
     case $page in
-        main) main_page ;;
-        5) submenu 订阅管理 设置或更换来源 预览订阅 应用订阅 定时更新 默认参数 ;;
-        6) submenu 配置管理 检查当前配置 导入并重建当前配置 ;;
-        7) submenu 分流规则 查看办公分流 切换办公分流 ;;
-        8) submenu 'DNS 与 IPv6' 查看网络策略 设置解析与双栈 ;;
-        9) submenu 代理模式 通过模板切换模式 '管理 TProxy 配套服务' ;;
-        10) submenu 控制面板 查看访问设置 安装或更新面板 ;;
-        11) submenu 内核管理 检查更新 安装或升级稳定版 回退内核 ;;
-        12) submenu 脚本更新 检查更新 指定提交或回退 ;;
-        13) submenu 网络诊断 系统及网络概况 配置校验 ;;
-        14) submenu 运行日志 最近日志摘要 仅错误和警告 ;;
-        15) submenu 备份恢复 创建手动备份 恢复配置 ;;
-        16) submenu 高级设置 '确认或创建 procd' '管理 TProxy 配套服务' 查看管理状态 ;;
+        main)
+            read_overview
+            item 服务管理 :service '启动 · 停止 · 重启 · 开机自启' '启停 · 重启 · 自启'
+            item 配置与订阅 :config '订阅更新 · 配置文件 · 备份恢复' '订阅 · 配置 · 备份'
+            item 网络与分流 :network '代理模式 · 分流规则 · DNS 与 IPv6' '模式 · 分流 · DNS'
+            item 诊断与日志 :diagnostics '网络诊断 · 运行日志' '诊断 · 日志'
+            item 系统维护 :system '内核升级 · 脚本更新 · 高级设置' '内核 · 脚本 · 高级' ;;
+        service)
+            item 启动 start
+            item 停止 stop
+            item 重启 restart
+            item 切换开机自启 boot ;;
+        config)
+            item 订阅更新 :subscription
+            item 配置文件 :files
+            item 备份恢复 :backup ;;
+        network)
+            item 代理模式 :mode
+            item 分流规则 :office
+            item 'DNS 与 IPv6' :dns ;;
+        diagnostics)
+            item 网络诊断 diagnose
+            item 运行日志 :logs
+            item 详细运行状态 status
+            item 检查当前配置 validate ;;
+        system)
+            item 内核升级 :core
+            item 脚本更新 :scripts
+            item 控制面板 :panel
+            item 高级设置 :advanced ;;
+        subscription)
+            item 设置或更换来源 setup
+            item 预览订阅 preview
+            item 应用订阅 apply
+            item 定时更新 schedule
+            item 默认参数 defaults ;;
+        files)
+            item 检查当前配置 validate
+            item 导入并重建当前配置 current ;;
+        backup)
+            item 创建手动备份 save
+            item 恢复配置 restore ;;
+        mode)
+            item 通过模板切换模式 setup
+            item '管理 TProxy 配套服务' firewall ;;
+        office)
+            item 查看办公分流 show_office
+            item 切换办公分流 office ;;
+        dns)
+            item 查看网络策略 show_network
+            item 设置解析与双栈 network ;;
+        logs)
+            item 最近日志摘要 logs
+            item 仅错误和警告 warnings ;;
+        core)
+            item 检查更新 updates
+            item 安装或升级稳定版 upgrade
+            item 回退内核 rollback ;;
+        scripts)
+            item 检查更新 updates
+            item 指定提交或回退 scripts ;;
+        panel)
+            item 查看访问设置 show_panel
+            item 安装或更新面板 panel ;;
+        advanced)
+            item '确认或创建 procd' adopt
+            item '管理 TProxy 配套服务' firewall
+            item 查看管理状态 managed
+            item '卸载 SBShell' uninstall ;;
+        *) exit 1 ;;
     esac
 }
 
@@ -114,62 +137,62 @@ detail() {
 }
 
 execute() {
-    case "$page/$choice" in
-        main/1) bash service.sh start ;;
-        main/2) bash service.sh stop ;;
-        main/3) bash service.sh restart ;;
-        main/4) bash service.sh boot ;;
-        main/88)
-            printf '%s仅卸载管理工具，保留 sing-box、配置与备份。%s\n' "$red" "$reset"
-            if bash uninstall.sh; then exit 0; else return 1; fi ;;
-        5/1|9/1) bash apply_subscription.sh setup ;;
-        5/2) bash apply_subscription.sh preview ;;
-        5/3) bash apply_subscription.sh apply ;;
-        5/4) bash auto_update.sh ;;
-        5/5) bash set_defaults.sh ;;
-        6/1|13/2) bash check_config.sh ;;
-        6/2) bash apply_subscription.sh current ;;
-        7/1) detail office ;;
-        7/2) bash apply_subscription.sh office ;;
-        8/1) detail network ;;
-        8/2) bash apply_subscription.sh network ;;
-        9/2|16/2) bash firewall.sh manage ;;
-        10/1) detail panel ;;
-        10/2) bash update_ui.sh ;;
-        11/1|12/1) check_updates ;;
-        11/2) bash install_singbox.sh upgrade ;;
-        11/3) bash install_singbox.sh rollback ;;
-        12/2)
+    case $selection in
+        start|stop|restart|boot|adopt) bash service.sh "$selection" ;;
+        setup|preview|apply|current|office|network) bash apply_subscription.sh "$selection" ;;
+        schedule) bash auto_update.sh ;;
+        defaults) bash set_defaults.sh ;;
+        validate) bash check_config.sh ;;
+        save|restore) bash backup.sh "$selection" ;;
+        show_office) detail office ;;
+        show_network) detail network ;;
+        show_panel) detail panel ;;
+        managed) detail managed ;;
+        firewall) bash firewall.sh manage ;;
+        panel) bash update_ui.sh ;;
+        updates) check_updates ;;
+        upgrade|rollback) bash install_singbox.sh "$selection" ;;
+        scripts)
             bash update_scripts.sh || return 1
             if [[ -x /usr/bin/sbshell && -s $ROOT/current && $DIR != "$ROOT/releases/$(<"$ROOT/current")/openwrt" ]]; then
                 pause_menu
                 exec /usr/bin/sbshell
             fi ;;
-        13/1) bash check_environment.sh ;;
-        14/1) bash logs.sh all ;;
-        14/2) bash logs.sh warn ;;
-        15/1) bash backup.sh save ;;
-        15/2) bash backup.sh restore ;;
-        16/1) bash service.sh adopt ;;
-        16/3) detail managed ;;
-        *) printf '%s请选择列表中的编号。%s\n' "$yellow" "$reset" ;;
+        diagnose) bash check_environment.sh ;;
+        status) dashboard ;;
+        logs) bash logs.sh all ;;
+        warnings) bash logs.sh warn ;;
+        uninstall)
+            printf '%s仅卸载管理工具，保留 sing-box、配置与备份。%s\n' "$red" "$reset"
+            if bash uninstall.sh; then exit 0; else return 1; fi ;;
+        *) return 1 ;;
     esac
 }
 
 page=main
+title=
+depth=0
+cursor=0
 while :; do
-    show_page
-    if [[ $choice == 0 ]]; then
-        [[ $page == main ]] && exit 0
-        page=main
-        continue
-    fi
-    if [[ $page == main && $choice =~ ^([5-9]|1[0-6])$ ]]; then
-        page=$choice
-        continue
-    fi
-    if [[ -z $choice ]]; then continue; fi
-    execute || printf '%s操作取消或未完成，请核对提示。%s\n' "$yellow" "$reset"
-    pause_menu
-    page=main
+    load_page
+    choose
+    case $selection in
+        back)
+            (( depth > 0 )) || exit 0
+            depth=$((depth-1))
+            page=${parents[depth]}
+            title=${titles[depth]}
+            cursor=${positions[depth]} ;;
+        :*)
+            parents[depth]=$page
+            titles[depth]=$title
+            positions[depth]=$cursor
+            depth=$((depth+1))
+            page=${selection#:}
+            title=${labels[cursor]}
+            cursor=0 ;;
+        *)
+            execute || printf '%s操作取消或未完成，请核对提示。%s\n' "$yellow" "$reset"
+            pause_menu ;;
+    esac
 done
