@@ -48,19 +48,21 @@ else
     backend=$(field BACKEND_URL)
     subscription=$(field SUBSCRIPTION_URL)
     template=$(field TEMPLATE_URL)
-    # 旧版把裸主机名交给 curl 猜协议。只为明确的主机名补 HTTPS。
-    if [[ $backend =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?/?$ ]]; then
-        backend=https://$backend
-        echo '旧版后端按 HTTPS 访问，不回落到明文。'
-    fi
+    protocols='=https'
+    [[ $template == https://?* ]] || fail '模板或完整配置链接须为 HTTPS'
     url=$template
     if [[ -n $backend || -n $subscription ]]; then
-        [[ $backend == https://* && -n $subscription && $template == https://* && $backend != *'@'* && $backend != *'?'* && $backend != *'#'* ]] || fail '后端和订阅必须配对，模板须为 HTTPS'
-        url="${backend%/}/config/$subscription&file=$template"
+        [[ -n $backend && -n $subscription ]] || fail '请同时填写转换后端和订阅，或同时清空'
+        parse_backend "$backend" || fail '转换后端格式无效，请核对协议、主机、端口和路径'
+        if [[ $backend_scheme == http ]]; then
+            protocols='=http,https'
+            echo '转换后端使用 HTTP，订阅信息以明文传输，请仅使用可信网络。' >&2
+        fi
+        url="$backend_base/config/$subscription&file=$template"
     fi
-    [[ $url == https://* && $url != *[[:space:]]* && $url != *'"'* && $url != *'\'* ]] || fail '需要有效 HTTPS 链接'
+    [[ $url != *[[:space:][:cntrl:]]* && $url != *'"'* && $url != *'\'* ]] || fail '订阅参数含无效字符'
     # curl 从标准输入读取 URL，避免订阅信息出现在进程列表或 cron 日志中。
-    printf 'url = "%s"\n' "$url" | curl -q -gfsL --proto '=https' --proto-redir '=https' \
+    printf 'url = "%s"\n' "$url" | curl -q -gfsL --proto "$protocols" --proto-redir "$protocols" \
         --max-time 60 --connect-timeout 10 --config - -o "$next/upstream.json" || fail '订阅下载失败'
 fi
 single() {

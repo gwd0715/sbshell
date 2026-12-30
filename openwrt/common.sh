@@ -13,6 +13,28 @@ fail() { echo "$*" >&2; exit 1; }
 (( EUID == 0 )) || fail '需要 root'
 [[ -f /etc/openwrt_release || -x /sbin/procd ]] || fail '仅适用于 OpenWrt'
 
+# 仅用于订阅转换服务。保留文件中的原值，只在内存中构造请求前缀。
+# 返回 backend_scheme、backend_base、backend_implicit，避免向终端输出地址。
+parse_backend() {
+    local raw=$1 rest authority port
+    local host_re='^([A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?$'
+    backend_scheme= backend_base= backend_implicit=no
+    [[ -n $raw && $raw != *[[:space:][:cntrl:]]* && $raw != *'"'* && $raw != *'\'* &&
+       $raw != *'@'* && $raw != *'?'* && $raw != *'#'* ]] || return 1
+    case $raw in
+        [Hh][Tt][Tt][Pp][Ss]://*) backend_scheme=https; rest=${raw#*://} ;;
+        [Hh][Tt][Tt][Pp]://*) backend_scheme=http; rest=${raw#*://} ;;
+        *://*) return 1 ;;
+        *) backend_scheme=http; rest=$raw; backend_implicit=yes ;;
+    esac
+    authority=${rest%%/*}
+    [[ $authority =~ $host_re ]] || return 1
+    port=${BASH_REMATCH[3]:-}
+    if [[ -n $port ]]; then (( 10#$port >= 1 && 10#$port <= 65535 )) || return 1; fi
+    while [[ $rest == */ ]]; do rest=${rest%/}; done
+    backend_base="$backend_scheme://$rest"
+}
+
 confirm() {
     local reply
     read -rp "$1 输入 YES 确认 > " reply

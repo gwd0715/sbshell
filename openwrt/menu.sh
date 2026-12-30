@@ -58,7 +58,8 @@ load_page() {
             item 预览订阅 preview
             item 应用订阅 apply
             item 定时更新 schedule
-            item 默认参数 defaults ;;
+            item 默认参数 defaults
+            item 查看后端协议 show_backend ;;
         files)
             item 检查当前配置 validate
             item 导入并重建当前配置 current
@@ -112,6 +113,19 @@ load_page() {
             item '还原旧 sb 入口' unlegacy ;;
         *) exit 1 ;;
     esac
+}
+
+# 只读检查配置，不请求订阅，也不展示私有地址。
+show_backend() {
+    local label=$1 file=$2 raw backend_scheme backend_base backend_implicit
+    printf '%s  ' "$label"
+    if [[ ! -s $file ]]; then echo 未设置; return; fi
+    raw=$(sed -n 's/^BACKEND_URL=//p' "$file") || return 1
+    if [[ -z $raw ]]; then echo 未填写转换后端
+    elif ! parse_backend "$raw"; then echo 格式无效
+    elif [[ $backend_implicit == yes ]]; then echo 'HTTP（未写协议）'
+    elif [[ $backend_scheme == https ]]; then echo HTTPS
+    else echo HTTP; fi
 }
 
 detail() {
@@ -172,6 +186,10 @@ execute() {
         show_office) detail office ;;
         show_network) detail network ;;
         show_panel) detail panel ;;
+        show_backend)
+            show_backend 手动来源 "$CONF/manual.conf"
+            show_backend 默认参数 "$CONF/defaults.conf"
+            echo '仅查看本地协议，未连接后端。' ;;
         nodes) detail nodes ;;
         show_boot)
             read_service
