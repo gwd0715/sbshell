@@ -6,11 +6,8 @@ action=${1:-upgrade}
 previous=/usr/bin/.sbshell-previous
 [[ ! -L $BIN && ( ! -e $BIN || -x $BIN && -f $BIN ) ]] || fail '不能替换链接或特殊文件'
 [[ ! -L $previous && ( ! -e $previous || -f $previous ) ]] || fail '回退路径异常'
+require_manual_core
 if [[ -e $BIN ]]; then
-    if { command -v opkg >/dev/null && opkg search "$BIN" 2>/dev/null | grep -F "$BIN"; } ||
-       { command -v apk >/dev/null && apk info --who-owns "$BIN" >/dev/null 2>&1; }; then
-        fail '内核属于软件包，请用原包管理器升级'
-    fi
     "$BIN" version | sed -n '1p'
 fi
 if [[ -e $INIT ]]; then adopted; fi
@@ -82,8 +79,10 @@ if [[ -f config.json ]]; then check_config config.json "$slot/new"; fi
 active=no
 if running; then
     [[ -f config.json ]] || fail '缺少配置'
+    preflight config.json
     active=yes
 fi
+require_manual_core
 had_bin=no
 if [[ -f $BIN ]]; then had_bin=yes; ln "$BIN" "$slot/old" || cp -p "$BIN" "$slot/old"; fi
 undo=cleanup_core

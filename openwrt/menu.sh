@@ -82,8 +82,12 @@ load_page() {
             item 仅错误和警告 warnings ;;
         core)
             item 检查更新 updates
-            item 安装或升级稳定版 upgrade
-            item 回退内核 rollback ;;
+            case $(core_owner) in
+                手动|未安装)
+                    item 安装或升级稳定版 upgrade
+                    item 回退内核 rollback ;;
+                *) item '包管理与内核归属' managed ;;
+            esac ;;
         scripts)
             item 检查更新 updates
             item 指定提交或回退 scripts ;;
@@ -94,6 +98,8 @@ load_page() {
             item '确认或创建 procd' adopt
             item '管理 TProxy 配套服务' firewall
             item 查看管理状态 managed
+            item '迁移旧 sb 入口及权限' legacy
+            item '还原旧 sb 入口' unlegacy
             item '卸载 SBShell' uninstall ;;
         *) exit 1 ;;
     esac
@@ -120,12 +126,14 @@ detail() {
         panel)
             jq -r '.experimental.clash_api |
               if (.external_controller // "")=="" then "控制面板未启用"
-              else (if (.external_controller|test("^(127[.]0[.]0[.]1|\\[::1\\]):")) then "仅回环监听" else "非回环监听，请核对访问范围" end),
+              else (if (.external_controller|startswith("127.0.0.1:") or startswith("[::1]:")) then "仅回环监听" else "非回环监听，请核对访问范围" end),
                 (if (.secret//"")=="" then "未启用面板认证" else "已设置面板密钥" end) end' "$CONF/config.json" 2>/dev/null || return 1
             [[ -s $CONF/panel.secret ]] && echo '本机托管密钥文件 /etc/sing-box/panel.secret'
             echo '安装脚本不会自动修改现有面板的访问范围。'
             ;;
         managed)
+            echo "sing-box 归属  $(core_owner)"
+            if [[ -s $ROOT/legacy-current ]]; then echo '旧入口已备份，可恢复'; fi
             if [[ -s $ROOT/service.sha256 && $(fingerprint 2>/dev/null) == "$(<"$ROOT/service.sha256")" ]]; then
                 echo 'procd 指纹匹配'
             else echo '请重新核对 procd'; fi
@@ -148,6 +156,8 @@ execute() {
         show_network) detail network ;;
         show_panel) detail panel ;;
         managed) detail managed ;;
+        legacy) bash legacy.sh take ;;
+        unlegacy) bash legacy.sh restore ;;
         firewall) bash firewall.sh manage ;;
         panel) bash update_ui.sh ;;
         updates) check_updates ;;

@@ -8,10 +8,17 @@ def network($n):
     then error("内置 TProxy 只支持 IPv4") else . end
   | if any(.outbounds[]; .type=="direct" and .tag=="➡️ 直连") then .
     else error("网络策略要求直连出站，请先对齐模板") end
-  | .route.rules |= map(select(.action!="hijack-dns" and (.port!=53 or .outbound!="➡️ 直连")))
-  | .route.rules = ([{action:"sniff"},
+  # PPPoE 重拨后由内核默认路由决定出口，尊重手工绑定的接口。
+  | if .route.default_interface==null and .route.auto_detect_interface==null
+    then .route.auto_detect_interface=true else . end
+  # 仅替换无附加条件的全局 DNS 规则，保留按域名、设备或源网段限定的规则。
+  | .route.rules |= map(select(
+      ((.action=="hijack-dns" and ((keys-["action","port","protocol"])|length)==0)
+       or (.port==53 and .outbound=="➡️ 直连" and ((keys-["action","port","outbound"])|length)==0))|not))
+  | def special_dns: .action=="hijack-dns" or .port==53;
+    .route.rules = ([{action:"sniff"}] + [.route.rules[]|select(special_dns)] + [
       (if $n.dns=="router" then {port:53,outbound:"➡️ 直连"}
-       else {port:53,action:"hijack-dns"} end)] + [.route.rules[]|select(.action!="sniff")])
+       else {port:53,action:"hijack-dns"} end)] + [.route.rules[]|select(.action!="sniff" and (special_dns|not))])
   | (.inbounds[] | select(.type=="tun")) |= (
       .address |= (if type=="string" then [.] else . end) |
       .dns_mode=(if $n.dns=="router" then "disabled" else "hijack" end)
@@ -20,7 +27,7 @@ def network($n):
       | .route_address = (["0.0.0.0/1","128.0.0.0/1"] + (if $n.ip=="dual" then ["::/1","8000::/1"] else [] end)))
   | if (.route.default_domain_resolver|type)=="string" then
       .route.default_domain_resolver={server:.route.default_domain_resolver} else . end
-  | .dns.rules |= map(select((.query_type=="AAAA" and .action=="predefined" and .rcode=="NOERROR")|not))
+  | .dns.rules |= map(select((.query_type=="AAAA" and .action=="predefined" and .rcode=="NOERROR" and ((keys-["query_type","action","rcode"])|length)==0)|not))
   | if $n.ip=="ipv4" then
       .dns.rules = [{query_type:"AAAA",action:"predefined",rcode:"NOERROR"}] + .dns.rules
       | .route.default_domain_resolver.strategy="ipv4_only"

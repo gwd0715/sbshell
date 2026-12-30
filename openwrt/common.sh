@@ -55,11 +55,59 @@ state_digest() {
         if [[ -f $f ]]; then sha256sum "$f" || return 1; fi
     done
 }
+# opkg search 常常只返回“包名 - 版本”，不含文件路径。
+core_owner() {
+    local found
+    if command -v opkg >/dev/null; then
+        if [[ -r /usr/lib/opkg/info/sing-box.list ]] &&
+           grep -Fxq "$BIN" /usr/lib/opkg/info/sing-box.list; then echo opkg; return; fi
+        if ! found=$(opkg search "$BIN" 2>/dev/null); then
+            # 部分版本无匹配时返回 1，回查本机安装清单。
+            [[ -d /usr/lib/opkg/info && -s /usr/lib/opkg/status ]] || { echo 未知; return; }
+            local file
+            for file in /usr/lib/opkg/info/*.list; do
+                [[ -r $file ]] || { echo 未知; return; }
+                if grep -Fxq "$BIN" "$file"; then echo opkg; return; fi
+            done
+        fi
+        if [[ -n $found ]]; then echo opkg; return; fi
+    elif [[ -e /usr/lib/opkg/status ]]; then echo 未知; return
+    fi
+    if command -v apk >/dev/null; then
+        if apk info --who-owns "$BIN" >/dev/null 2>&1; then echo apk; return; fi
+        apk info >/dev/null 2>&1 || { echo 未知; return; }
+    elif [[ -e /lib/apk/db/installed ]]; then echo 未知; return
+    fi
+    if [[ -L $BIN ]]; then echo 链接
+    elif [[ -e $BIN ]]; then echo 手动
+    else echo 未安装; fi
+}
+require_manual_core() {
+    local owner
+    owner=$(core_owner)
+    case $owner in
+        手动|未安装) ;;
+        opkg|apk) fail "内核由 $owner 管理，只能通过原包管理器升级或回退" ;;
+        *) fail "无法确认内核归属，拒绝替换" ;;
+    esac
+}
+# 只接受精确的标准 procd 实例。未启动时保留人工核对流程。
+check_instance() {
+    local info
+    info=$(ubus call service list '{"name":"sing-box"}' 2>/dev/null) || fail '无法核对 procd'
+    jq -e 'type=="object" and
+      ([.["sing-box"].instances[]? | select(.running)] |
+       length==0 or (length==1 and
+         .[0].command==["/usr/bin/sing-box","run","-c","/etc/sing-box/config.json"] and
+         (.[0].user//"root")=="root" and .[0].jail==null))' <<< "$info" >/dev/null ||
+        fail '现有 procd 实例与标准路径或权限不符，保留原服务'
+}
 running() { [[ -x $INIT ]] && "$INIT" running >/dev/null 2>&1; }
 fingerprint() { sha256sum "$INIT" | cut -d' ' -f1; }
 adopted() {
     [[ -x $INIT && -s $ROOT/service.sha256 && $(cat "$ROOT/service.sha256") == "$(fingerprint)" ]] ||
         fail '请先用菜单核对现有 procd 及运行路径'
+    check_instance
 }
 mode_of() {
     jq -er '[.inbounds[] | select(.type=="tun" or .type=="tproxy") | .type] |
@@ -72,6 +120,9 @@ check_config() {
 }
 preflight() {
     local mode
+    if [[ -x $ROOT/healthcheck ]] && ! command -v timeout >/dev/null; then
+        fail '启用了自定义健康检查，请先安装 timeout'
+    fi
     mode=$(mode_of "$1")
     command -v nft >/dev/null || fail '缺少 nftables'
     command -v ip >/dev/null || fail '缺少 ip'
@@ -126,7 +177,7 @@ restore_files() {
     [[ -f $src/complete ]] || return 1
     for f in "${files[@]}"; do
         if [[ -f $src/$f ]]; then
-            cp "$src/$f" "$work/.restore" && mv -f "$work/.restore" "$f" || return 1
+            cp "$src/$f" "$work/.restore" && chmod 600 "$work/.restore" && mv -f "$work/.restore" "$f" || return 1
         else
             rm -f "$f" || return 1
         fi

@@ -1,6 +1,7 @@
 #!/bin/bash
 source "$(dirname "$0")/common.sh"
 begin
+[[ ! -e $ROOT/legacy-current ]] || fail '先在高级设置中还原旧 sb 入口，再卸载'
 [[ -f /usr/bin/sbshell && ! -L /usr/bin/sbshell ]] &&
     grep -Fxq '# sbshell release launcher' /usr/bin/sbshell || fail '启动器来源不明，已取消'
 [[ -d $ROOT/releases && ! -L $ROOT/releases && -s $ROOT/current ]] || fail '安装目录异常'

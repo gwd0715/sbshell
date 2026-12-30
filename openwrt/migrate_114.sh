@@ -25,7 +25,8 @@ jq -e '
         map(select(.outbound!="any")))
     | .route.rules |= map(select(.port_range!="3000:") |
         if .action=="hijack-dns" then {port:53,outbound:"➡️ 直连"} else . end)
-    | .route.rule_set |= map(if .url then .url |= sub("^https://gh-proxy[.]com/https://"; "https://") else . end)
+    | .route.rule_set |= map(if (.url // "" | startswith("https://gh-proxy.com/https://"))
+        then .url |= ltrimstr("https://gh-proxy.com/") else . end)
     | .http_clients=[{tag:"rules-direct",domain_resolver:"dns_direct"}]
     | .route.default_http_client="rules-direct"
     | .dns.optimistic={"enabled":true,"timeout":"1m"}

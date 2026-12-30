@@ -92,12 +92,12 @@ brand() {
         for i in 0 1 2 3 4; do
             printf '  %s%s %s%s' "$cyan" "${sb[i]}" "$purple" "${shell[i]}"
             if (( i == 4 )); then
-                printf '   v2.0    %s● %s' "$service_color" "$service"
+                printf '   v3.0    %s● %s' "$service_color" "$service"
             fi
             printf '%s\n' "$reset"
         done
     else
-        printf '  %sSB%sShell  v2.0%s' "$cyan" "$purple" "$reset"
+        printf '  %sSB%sShell  v3.0%s' "$cyan" "$purple" "$reset"
         if (( width < 31 )); then printf '\n  '; else printf '    '; fi
         printf '%s● %s%s\n' "$service_color" "$service" "$reset"
     fi
@@ -107,7 +107,7 @@ brand() {
     if (( width < 48 )); then join=' / '; gap=3; fi
     fit_text "sing-box ${version:-未知}$join$mode" "$width"
     local suffix=$fitted room=$((width - used - gap))
-    if (( room >= 9 )); then
+    if (( room >= 9 && (room >= 18 || room >= ${#device}) )); then
         fit_text "${device:-未知}" "$room"
         printf '  %s%s%s%s%s\n' "$gray" "$fitted" "$join" "$suffix" "$reset"
     else
@@ -123,7 +123,7 @@ draw_menu() {
         brand
         tip=退出
     else
-        summary_line 'SBShell v2.0' "$purple" "$title" "$cyan"
+        summary_line 'SBShell v3.0' "$purple" "$title" "$cyan"
     fi
     printf -v divider '%*s' "$width" ''
     printf '  %s%s%s\n' "$cyan" "${divider// /=}" "$reset"

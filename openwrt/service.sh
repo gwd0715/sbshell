@@ -14,6 +14,7 @@ case ${1:-} in
             if grep -q 'configure_tproxy.sh' "$INIT"; then
                 fail '旧版 procd 含防火墙钩子，需先自行解除冲突'
             fi
+            check_instance
             echo "保留 $INIT，指纹 $(fingerprint)"
             confirm '请先核对 procd 使用 /usr/bin/sing-box run -c /etc/sing-box/config.json，支持 running，且无额外透明代理规则。确认授权管理？'
         fi

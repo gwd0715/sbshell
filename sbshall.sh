@@ -1,4 +1,14 @@
 #!/bin/bash
+# 允许用 sh 引导只有 BusyBox 的固件，后续脚本仍由 Bash 执行。
+if [ -z "${BASH_VERSION:-}" ]; then
+    if ! command -v bash >/dev/null && [ -f /etc/openwrt_release ] &&
+       [ "${SBSHELL_INSTALL_DEPS:-0}" = 1 ] && [ "$(id -u)" = 0 ]; then
+        if command -v opkg >/dev/null; then opkg install bash || exit 1
+        elif command -v apk >/dev/null; then apk add bash || exit 1; fi
+    fi
+    command -v bash >/dev/null || { echo '缺少 Bash，允许补包时设置 SBSHELL_INSTALL_DEPS=1'; exit 1; }
+    exec bash "$0" "$@"
+fi
 # OpenWrt 使用独立版本目录。Debian 继续使用原菜单。
 if [[ ! -f /etc/openwrt_release ]] && ! grep -qi openwrt /etc/os-release; then
     grep -qi 'debian\|ubuntu\|armbian' /etc/os-release || exit 1
@@ -62,7 +72,19 @@ fi
 set -euo pipefail
 umask 077
 (( EUID == 0 )) || { echo '请使用 root'; exit 1; }
-for tool in curl jq sha1sum sha256sum cmp mktemp; do
+missing=()
+for spec in curl:curl jq:jq sha256sum:coreutils-sha256sum cmp:diffutils mktemp:coreutils-mktemp tar:tar; do
+    command -v "${spec%%:*}" >/dev/null || missing+=("${spec#*:}")
+done
+if [[ ! -s /etc/ssl/certs/ca-certificates.crt && ! -s /etc/ssl/cert.pem ]]; then missing+=(ca-bundle); fi
+if (( ${#missing[@]} )); then
+    echo "缺少依赖 ${missing[*]}"
+    [[ ${SBSHELL_INSTALL_DEPS:-0} == 1 ]] || { echo '允许补包时设置 SBSHELL_INSTALL_DEPS=1'; exit 1; }
+    if command -v opkg >/dev/null; then opkg install "${missing[@]}"
+    elif command -v apk >/dev/null; then apk add "${missing[@]}"
+    else echo '没有可用包管理器'; exit 1; fi
+fi
+for tool in curl jq sha256sum cmp mktemp tar; do
     command -v "$tool" >/dev/null || { echo "缺少 $tool"; exit 1; }
 done
 root=/etc/sbshell
@@ -88,18 +110,47 @@ else
         sha=$(jq -er .sha "$stage/main")
     fi
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo '需要完整提交 SHA'; exit 1; }
-    fetch "https://api.github.com/repos/$repo/git/trees/$sha?recursive=1" "$stage/tree"
-    jq -er 'select(.truncated==false) | .tree[] |
-        select(.type=="blob" and (.path=="sbshall.sh" or (.path|startswith("openwrt/")))) |
-        [.sha,.path] | @tsv' "$stage/tree" > "$stage/list"
-    mkdir -p "$stage/package/openwrt"
-    while read -r hash file; do
-        [[ $file == sbshall.sh || $file =~ ^openwrt/[a-zA-Z0-9_.-]+$ ]] || exit 1
-        dest="$stage/package/$file"
-        fetch "https://raw.githubusercontent.com/$repo/$sha/$file" "$dest"
-        actual=$({ printf 'blob %d\0' "$(wc -c < "$dest")"; cat "$dest"; } | sha1sum)
-        [[ ${actual%% *} == "$hash" ]] || { echo "校验失败 $file"; exit 1; }
-    done < "$stage/list"
+    if [[ ${2:-} == --archive ]]; then
+        # 仅用于可信管理机从已确认的 Git 提交生成并传输的 tar。
+        [[ ${4:-} =~ ^[a-f0-9]{64}$ ]] || exit 1
+        cp "$3" "$stage/archive"
+        digest=$(sha256sum "$stage/archive")
+        [[ ${digest%% *} == "$4" ]] || { echo '传输校验失败'; exit 1; }
+        tar -tf "$stage/archive" > "$stage/paths"
+        mkdir "$stage/package"
+        while read -r file; do
+            [[ $file != openwrt/ ]] || continue
+            [[ $file == sbshall.sh || $file =~ ^openwrt/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$ ]] || exit 1
+            printf 'local %s\n' "$file" >> "$stage/list"
+        done < "$stage/paths"
+        tar -xf "$stage/archive" -C "$stage/package"
+        [[ -f $stage/package/sbshall.sh && ! -L $stage/package/openwrt ]] || exit 1
+        while read -r hash file; do
+            [[ -f $stage/package/$file && ! -L $stage/package/$file ]] || exit 1
+        done < "$stage/list"
+    else
+        fetch "https://api.github.com/repos/$repo/git/trees/$sha?recursive=1" "$stage/tree"
+        jq -er 'select(.truncated==false) | .tree[] |
+            select(.type=="blob" and (.path=="sbshall.sh" or (.path|startswith("openwrt/")))) |
+            [.sha,.path] | @tsv' "$stage/tree" > "$stage/list"
+        mkdir -p "$stage/package/openwrt"
+        while read -r hash file; do
+            [[ $file == sbshall.sh || $file =~ ^openwrt/[a-zA-Z0-9_.-]+$ ]] || exit 1
+            dest="$stage/package/$file"
+            fetch "https://raw.githubusercontent.com/$repo/$sha/$file" "$dest"
+            [[ $hash =~ ^[a-f0-9]{40}$ ]] || exit 1
+            if command -v sha1sum >/dev/null; then
+                actual=$({ printf 'blob %d\0' "$(wc -c < "$dest")"; cat "$dest"; } | sha1sum)
+                [[ ${actual%% *} == "$hash" ]] || { echo "校验失败 $file"; exit 1; }
+            else
+                # 无 sha1sum 时通过指定 blob API 独立取得内容，逐字节核对。
+                fetch "https://api.github.com/repos/$repo/git/blobs/$hash" "$stage/blob"
+                jq -ej --arg hash "$hash" 'select(.sha==$hash and .encoding=="base64") |
+                    .content | split("\n") | join("") | @base64d' "$stage/blob" > "$stage/plain"
+                cmp -s "$dest" "$stage/plain" || { echo "内容不匹配 $file"; exit 1; }
+            fi
+        done < "$stage/list"
+    fi
     for f in menu.sh common.sh apply_subscription.sh migrate_114.sh policy.jq install_singbox.sh \
         update_scripts.sh check_environment.sh check_config.sh backup.sh service.sh firewall.sh \
         manual_input.sh set_defaults.sh configure_tproxy.sh clean_nft.sh auto_update.sh update_ui.sh \
@@ -111,6 +162,10 @@ else
             [[ -s $stage/package/openwrt/$f ]] || { echo "菜单不完整，缺少 $f"; exit 1; }
         done
     fi
+    if grep -Fq 'bash legacy.sh' "$stage/package/openwrt/menu.sh"; then
+        [[ -s $stage/package/openwrt/legacy.sh ]] || exit 1
+    fi
+    [[ ! -L $root/releases/$sha ]] || exit 1
     if [[ -d $root/releases/$sha ]]; then
         while read -r hash file; do
             cmp -s "$stage/package/$file" "$root/releases/$sha/$file" || { echo "本机版本文件已变化 $file"; exit 1; }
@@ -128,12 +183,7 @@ sha=$(cat /etc/sbshell/current)
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 1
 exec bash "/etc/sbshell/releases/$sha/openwrt/menu.sh" "$@"
 EOF
-if [[ -e /usr/bin/sb ]] && ! grep -q 'sbshell release launcher' /usr/bin/sb; then
-    echo '已保留原 sb，请使用 /usr/bin/sbshell'
-else
-    [[ -e /usr/bin/sb || -L /usr/bin/sb ]] || ln -s sbshell /usr/bin/sb
-fi
-if [[ -e /usr/bin/sbshell ]] && ! grep -q 'sbshell release launcher' /usr/bin/sbshell; then
+if [[ -L /usr/bin/sbshell ]] || { [[ -e /usr/bin/sbshell ]] && ! grep -Fxq '# sbshell release launcher' /usr/bin/sbshell; }; then
     echo '已有其他 /usr/bin/sbshell，取消安装'; exit 1
 fi
 launcher=$(mktemp /usr/bin/.sbshell.XXXXXX)
@@ -146,6 +196,11 @@ if [[ -s $root/current && $(cat "$root/current") != "$sha" ]]; then
 fi
 echo "$sha" > "$stage/current"
 mv -f "$stage/current" "$root/current"
+if [[ ! -e /usr/bin/sb && ! -L /usr/bin/sb ]]; then
+    ln -s sbshell /usr/bin/sb || echo '请直接运行 /usr/bin/sbshell'
+elif [[ ! -L /usr/bin/sb ]]; then
+    echo '保留已有 sb，运行 /usr/bin/sbshell 在系统维护 → 高级设置中迁移'
+fi
 echo "已切换到 $sha，请重新运行 sbshell。未改动内核、服务和配置。"
 if [[ -e /etc/sing-box/scripts/menu.sh ]]; then
     echo '发现旧脚本，请检查旧 sb 别名及 cron，菜单中可迁移订阅任务。'

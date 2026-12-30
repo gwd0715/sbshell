@@ -36,6 +36,10 @@ platform() {
         release=$(sed -n "s/^DISTRIB_RELEASE=['\"]\{0,1\}\([a-zA-Z0-9._-]*\).*/\1/p" /etc/openwrt_release)
     fi
     os="OpenWrt ${release:-未知}"
+    if grep -qi '^DISTRIB_ID=.*ImmortalWrt' /etc/openwrt_release 2>/dev/null; then
+        os="ImmortalWrt ${release:-未知}"
+        if [[ $device == 'QEMU Standard PC'* && $arch == x86_64 ]]; then device='ImmortalWrt x86_64'; fi
+    fi
     if [[ -n $gl ]]; then os="OpenWrt / GL $gl"; fi
 }
 read_service() {
@@ -55,7 +59,7 @@ read_service() {
         jq -er 'if type!="object" then empty elif .["sing-box"]==null then "off"
           else [.["sing-box"].instances[]? | select(.running==true)] |
             if length==0 then "off" elif length==1 then (.[0].pid // "on") else "on" end end' 2>/dev/null)
-    if running; then
+    if [[ $info == on || $info =~ ^[1-9][0-9]*$ ]] || { [[ -z $info ]] && running; }; then
         service=运行中; service_color=$green
         if [[ $info =~ ^[1-9][0-9]*$ ]]; then pid=$info; fi
     elif [[ $info == off ]]; then
@@ -129,10 +133,11 @@ dashboard() {
     memory=$(awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {avail=$2; seen=1}
         END {if (total>0 && seen && avail<=total) printf "%d/%d MiB", (total-avail)/1024,total/1024}' /proc/meminfo 2>/dev/null)
     uptime=$(awk '$1>0 {printf "%dd %02d:%02d:%02d",int($1/86400),int($1/3600)%24,int($1/60)%60,int($1)%60}' /proc/uptime 2>/dev/null)
-    summary_line "SBShell v2.0" "$purple" "提交 $build" "$gray"
-    summary_line "${device:-未知} (${arch:-未知})" "" "$os" "" "Linux ${linux:-未知}" "$gray"
+    summary_line "SBShell v3.0" "$purple" "提交 $build" "$gray"
+    summary_line "${device:-未知}" "" "$os" "" "Linux ${linux:-未知} (${arch:-未知})" "$gray"
     summary_line "sing-box ${version:-未知}" "" "$service" "$service_color" \
         "${mode:-模式未知}" "" "自启 $boot" "$boot_color"
+    summary_line "内核归属 $(core_owner)" "$gray" "管理入口 /usr/bin/sbshell" "$gray"
     summary_line "系统内存 ${memory:-未知}" "" "进程内存 ${rss:-未知}" ""
     summary_line "开机时长 ${uptime:-未知}" "" "运行时长 ${elapsed:-未知}" ""
     summary_line "内核更新 $core_update" "$core_color" "脚本更新 $script_update" "$script_color" \

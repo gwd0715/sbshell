@@ -48,9 +48,14 @@ else
     backend=$(field BACKEND_URL)
     subscription=$(field SUBSCRIPTION_URL)
     template=$(field TEMPLATE_URL)
+    # 旧版把裸主机名交给 curl 猜协议。只为明确的主机名补 HTTPS。
+    if [[ $backend =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?/?$ ]]; then
+        backend=https://$backend
+        echo '旧版后端按 HTTPS 访问，不回落到明文。'
+    fi
     url=$template
     if [[ -n $backend || -n $subscription ]]; then
-        [[ $backend == https://* && -n $subscription && $template == https://* ]] || fail '后端和订阅必须配对，模板须为 HTTPS'
+        [[ $backend == https://* && -n $subscription && $template == https://* && $backend != *'@'* && $backend != *'?'* && $backend != *'#'* ]] || fail '后端和订阅必须配对，模板须为 HTTPS'
         url="${backend%/}/config/$subscription&file=$template"
     fi
     [[ $url == https://* && $url != *[[:space:]]* && $url != *'"'* && $url != *'\'* ]] || fail '需要有效 HTTPS 链接'
@@ -97,7 +102,10 @@ if [[ -f local.jq ]]; then
     single "$work/adjusted" > "$work/new"
 fi
 if [[ ! -s $next/panel.secret ]]; then
-    head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$next/panel.secret"
+    # 精简版固件也有 sha256sum，无需 od、xxd 或 openssl。
+    head -c 32 /dev/urandom > "$scratch/random"
+    [[ $(wc -c < "$scratch/random") -eq 32 ]] || fail '随机源不可用'
+    sha256sum "$scratch/random" | cut -d' ' -f1 > "$next/panel.secret"
 fi
 grep -Eq '^[0-9a-f]{64}$' "$next/panel.secret" || fail '本地面板密钥格式错误'
 net=/dev/null
@@ -112,6 +120,7 @@ echo "MODE=$mode" > "$next/mode.conf"
 check_config "$next/config.json"
 jq '{inbounds:[.inbounds[]|{type,dns_mode,auto_redirect}],outbounds:(.outbounds|length),
     dns_servers:(.dns.servers|length),routes:(.route.rules|length)}' "$next/config.json"
+echo '重建会将控制面板和 mixed/HTTP/SOCKS 代理限制到回环，原 LAN 访问可能中断。'
 if [[ $action == preview ]]; then
     echo '预览结束，未应用配置。'
     exit 0

@@ -9,6 +9,12 @@ input() {
     read -rsp "$label（留空沿用，- 清空）> " value
     echo >&2
     if [[ -z $value && -f $old ]]; then value=$(sed -n "s/^$key=//p" "$old"); fi
+    if [[ $key == TEMPLATE_URL && -z $value && -f $old ]]; then
+        case $(sed -n 's/^MODE=//p' mode.conf 2>/dev/null || :) in
+            TUN|tun) value=$(sed -n 's/^TUN_TEMPLATE_URL=//p' "$old") ;;
+            TProxy|tproxy|TPROXY) value=$(sed -n 's/^TPROXY_TEMPLATE_URL=//p' "$old") ;;
+        esac
+    fi
     if [[ $value == - ]]; then value=; fi
     [[ $value != *$'\n'* && $value != *$'\r'* ]] || exit 1
     printf '%s=%s\n' "$key" "$value" >> "$dst"
