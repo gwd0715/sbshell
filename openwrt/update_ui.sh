@@ -2,9 +2,12 @@
 source "$(dirname "$0")/common.sh"
 begin
 [[ ! -L ui && ( ! -e ui || -d ui ) ]] || fail 'UI 路径异常'
-echo '面板仅供本机使用，请通过 SSH 转发 9095。密钥存于 /etc/sing-box/panel.secret。'
-echo '1 Zashboard    2 MetaCubeXD    3 Yacd-meta'
-read -rp '选择面板，留空取消 > ' choice
+echo '仅替换面板文件，保留现有监听和认证设置。'
+choice=${1:-}
+if [[ -z $choice ]]; then
+    printf '  1. Zashboard\n  2. MetaCubeXD\n  3. Yacd-meta\n  0. 返回\n'
+    read -rp '请输入选项 [0-3]: ' choice
+fi
 case $choice in
     1) repo=Zephyruso/zashboard ;;
     2) repo=MetaCubeX/metacubexd ;;

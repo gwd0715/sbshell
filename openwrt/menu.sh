@@ -20,42 +20,39 @@ source ./status.sh
 item() {
     labels+=("$1")
     actions+=("$2")
-    hints+=("${3:-}")
-    short_hints+=("${4:-}")
 }
+
 load_page() {
-    labels=(); actions=(); hints=(); short_hints=()
+    labels=(); actions=()
     case $page in
         main)
             read_overview
-            item 服务管理 :service '启动 · 停止 · 重启 · 开机自启' '启停 · 重启 · 自启'
-            item 配置与订阅 :config '订阅更新 · 配置文件 · 备份恢复' '订阅 · 配置 · 备份'
-            item 网络与分流 :network '代理模式 · 分流规则 · DNS 与 IPv6' '模式 · 分流 · DNS'
-            item 诊断与日志 :diagnostics '网络诊断 · 运行日志' '诊断 · 日志'
-            item 系统维护 :system '内核升级 · 脚本更新 · 高级设置' '内核 · 脚本 · 高级' ;;
+            item '启动 / 停止 / 重启' :service
+            item '安装或升级 sing-box' :core
+            item 订阅管理 :subscription
+            item 配置文件管理 :files
+            item 分流规则管理 :office
+            item 'DNS 设置' :dns
+            item 节点及管理面板 :panel
+            item 开机启动管理 :autostart
+            item 备份与恢复 :backup
+            item 网络诊断 :diagnostics
+            item 查看运行日志 :logs
+            item 更新管理脚本 :scripts
+            item 版本回退 :versions
+            item 卸载 :remove ;;
         service)
             item 启动 start
             item 停止 stop
             item 重启 restart
-            item 切换开机自启 boot ;;
-        config)
-            item 订阅更新 :subscription
-            item 配置文件 :files
-            item 备份恢复 :backup ;;
-        network)
-            item 代理模式 :mode
-            item 分流规则 :office
-            item 'DNS 与 IPv6' :dns ;;
-        diagnostics)
-            item 网络诊断 diagnose
-            item 运行日志 :logs
             item 详细运行状态 status
-            item 检查当前配置 validate ;;
-        system)
-            item 内核升级 :core
-            item 脚本更新 :scripts
-            item 控制面板 :panel
-            item 高级设置 :advanced ;;
+            item '确认或创建 procd' adopt ;;
+        core)
+            item 检查更新 updates
+            case $(core_owner) in
+                手动|未安装) item 安装或升级稳定版 upgrade ;;
+                *) item 查看内核归属 managed ;;
+            esac ;;
         subscription)
             item 设置或更换来源 setup
             item 预览订阅 preview
@@ -64,10 +61,9 @@ load_page() {
             item 默认参数 defaults ;;
         files)
             item 检查当前配置 validate
-            item 导入并重建当前配置 current ;;
-        backup)
-            item 创建手动备份 save
-            item 恢复配置 restore ;;
+            item 导入并重建当前配置 current
+            item 代理模式 :mode
+            item 查看管理状态 managed ;;
         mode)
             item 通过模板切换模式 setup
             item '管理 TProxy 配套服务' firewall ;;
@@ -77,36 +73,57 @@ load_page() {
         dns)
             item 查看网络策略 show_network
             item 设置解析与双栈 network ;;
+        panel)
+            item 查看节点概况 nodes
+            item 查看面板访问设置 show_panel
+            item 安装或更新面板 :ui ;;
+        ui)
+            item Zashboard ui1
+            item MetaCubeXD ui2
+            item Yacd-meta ui3 ;;
+        autostart)
+            item 查看开机启动状态 show_boot
+            item 切换开机启动 boot
+            item '确认或创建 procd' adopt ;;
+        backup)
+            item 创建手动备份 save
+            item 恢复配置 restore ;;
+        diagnostics)
+            item 网络环境诊断 diagnose
+            item 详细运行状态 status
+            item 检查当前配置 validate
+            item 查看管理状态 managed ;;
         logs)
             item 最近日志摘要 logs
             item 仅错误和警告 warnings ;;
-        core)
-            item 检查更新 updates
-            case $(core_owner) in
-                手动|未安装)
-                    item 安装或升级稳定版 upgrade
-                    item 回退内核 rollback ;;
-                *) item '包管理与内核归属' managed ;;
-            esac ;;
         scripts)
             item 检查更新 updates
-            item 指定提交或回退 scripts ;;
-        panel)
-            item 查看访问设置 show_panel
-            item 安装或更新面板 panel ;;
-        advanced)
-            item '确认或创建 procd' adopt
-            item '管理 TProxy 配套服务' firewall
-            item 查看管理状态 managed
+            item 指定提交更新 scripts
             item '迁移旧 sb 入口及权限' legacy
-            item '还原旧 sb 入口' unlegacy
-            item '卸载 SBShell' uninstall ;;
+            item '还原旧 sb 入口' unlegacy ;;
+        versions)
+            item 回退管理脚本 previous
+            case $(core_owner) in
+                手动) item '回退 sing-box 内核' rollback ;;
+                *) item 查看内核归属 managed ;;
+            esac ;;
+        remove)
+            item '卸载 SBShell' uninstall
+            item '还原旧 sb 入口' unlegacy ;;
         *) exit 1 ;;
     esac
 }
 
 detail() {
     case $1 in
+        nodes)
+            jq -er '[.outbounds[] | select((.server|type)=="string" and .server!="")] as $nodes |
+                "配置中含服务器的出站数  \($nodes|length)",
+                "手动选择组  \([.outbounds[]|select(.type=="selector")]|length)",
+                "自动测速组  \([.outbounds[]|select(.type=="urltest")]|length)"' \
+                "$CONF/config.json" 2>/dev/null || return 1
+            echo '仅统计本地配置。节点切换请使用管理面板。'
+            ;;
         office)
             [[ ! -s $CONF/office.local.json ]] && echo '本地办公源文件未设置'
             if [[ -s $CONF/office.json ]]; then
@@ -155,15 +172,19 @@ execute() {
         show_office) detail office ;;
         show_network) detail network ;;
         show_panel) detail panel ;;
+        nodes) detail nodes ;;
+        show_boot)
+            read_service
+            printf '开机启动: %s%s%s\n' "$boot_color" "$boot" "$reset" ;;
         managed) detail managed ;;
         legacy) bash legacy.sh take ;;
         unlegacy) bash legacy.sh restore ;;
         firewall) bash firewall.sh manage ;;
-        panel) bash update_ui.sh ;;
+        ui[123]) bash update_ui.sh "${selection#ui}" ;;
         updates) check_updates ;;
         upgrade|rollback) bash install_singbox.sh "$selection" ;;
-        scripts)
-            bash update_scripts.sh || return 1
+        scripts|previous)
+            bash update_scripts.sh "$selection" || return 1
             if [[ -x /usr/bin/sbshell && -s $ROOT/current && $DIR != "$ROOT/releases/$(<"$ROOT/current")/openwrt" ]]; then
                 pause_menu
                 exec /usr/bin/sbshell
@@ -182,7 +203,6 @@ execute() {
 page=main
 title=
 depth=0
-cursor=0
 while :; do
     load_page
     choose
@@ -191,18 +211,15 @@ while :; do
             (( depth > 0 )) || exit 0
             depth=$((depth-1))
             page=${parents[depth]}
-            title=${titles[depth]}
-            cursor=${positions[depth]} ;;
+            title=${titles[depth]} ;;
         :*)
             parents[depth]=$page
             titles[depth]=$title
-            positions[depth]=$cursor
             depth=$((depth+1))
             page=${selection#:}
-            title=${labels[cursor]}
-            cursor=0 ;;
+            title=${labels[index]} ;;
         *)
-            execute || printf '%s操作取消或未完成，请核对提示。%s\n' "$yellow" "$reset"
+            execute || echo '操作取消或未完成，请核对提示。'
             pause_menu ;;
     esac
 done

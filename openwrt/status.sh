@@ -22,8 +22,8 @@ platform() {
         # 精简版 BusyBox tr 可能未编入字符类支持，用 Bash 自身校验。
         device=$(< /tmp/sysinfo/model)
         [[ $device != *[![:print:]]* ]] || device=未知
-        if [[ $device =~ ^GL\.iNet[[:space:]]+(GL-)?([A-Za-z0-9-]+), ]]; then
-            device=GL-${BASH_REMATCH[2]}
+        if [[ $device =~ ^GL\.iNet[[:space:]]+(GL-)?([A-Za-z0-9-]+)(,|$) ]]; then
+            device="GL.iNet ${BASH_REMATCH[2]}"
         fi
     fi
     arch=$(uname -m 2>/dev/null)
@@ -36,16 +36,18 @@ platform() {
         release=$(sed -n "s/^DISTRIB_RELEASE=['\"]\{0,1\}\([a-zA-Z0-9._-]*\).*/\1/p" /etc/openwrt_release)
     fi
     os="OpenWrt ${release:-未知}"
+    firmware=${release:-未知}
     if grep -qi '^DISTRIB_ID=.*ImmortalWrt' /etc/openwrt_release 2>/dev/null; then
         os="ImmortalWrt ${release:-未知}"
-        if [[ $device == 'QEMU Standard PC'* && $arch == x86_64 ]]; then device='ImmortalWrt x86_64'; fi
+        firmware=$os
+        if [[ $device == 'QEMU Standard PC (Q35 + ICH9, 2009)' ]]; then device='QEMU Standard PC (Q35)'; fi
     fi
-    if [[ -n $gl ]]; then os="OpenWrt / GL $gl"; fi
+    if [[ -n $gl ]]; then os="OpenWrt / GL $gl"; firmware=$gl; fi
 }
 read_service() {
     local info rc
     pid=
-    service=未知; service_color=$yellow; boot=未知; boot_color=$yellow
+    service=未知; service_color=; boot=未知; boot_color=
     rss=未知; elapsed=未知
     if [[ ! -e $INIT ]]; then service=未安装服务; return; fi
     [[ -x $INIT ]] || return
@@ -53,7 +55,7 @@ read_service() {
     rc=$?
     case $rc in
         0) boot=已开启; boot_color=$green ;;
-        1) boot=未开启; boot_color=$gray ;;
+        1) boot=未开启; boot_color= ;;
     esac
     info=$(ubus call service list '{"name":"sing-box"}' 2>/dev/null |
         jq -er 'if type!="object" then empty elif .["sing-box"]==null then "off"
@@ -94,10 +96,9 @@ read_updates() {
     build=未知
     if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then build=${sha:0:8}; fi
     core_update=未检查; script_update=未检查
-    core_color=$gray; script_color=$gray
+    core_color=; script_color=
     if [[ $checked == yes ]]; then
         core_update=未知; script_update=未知
-        core_color=$yellow; script_color=$yellow
         if [[ -n $core_remote && -n $version ]]; then
             if [[ $core_remote == "v$version" ]]; then core_update=与稳定版一致; core_color=$green
             else core_update="稳定版 $core_remote"; fi
@@ -120,7 +121,7 @@ read_overview() {
     elif [[ -n $mode ]]; then
         mode="$mode (配置)"
     else
-        mode=模式未知
+        mode=未知
     fi
     version=$("$BIN" version 2>/dev/null | awk 'NR==1 && $1=="sing-box" && $2=="version" && $3~/^[0-9a-zA-Z._+-]+$/ {print $3}')
 }
@@ -133,13 +134,13 @@ dashboard() {
     memory=$(awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {avail=$2; seen=1}
         END {if (total>0 && seen && avail<=total) printf "%d/%d MiB", (total-avail)/1024,total/1024}' /proc/meminfo 2>/dev/null)
     uptime=$(awk '$1>0 {printf "%dd %02d:%02d:%02d",int($1/86400),int($1/3600)%24,int($1/60)%60,int($1)%60}' /proc/uptime 2>/dev/null)
-    summary_line "SBShell v3.0" "$purple" "提交 $build" "$gray"
-    summary_line "${device:-未知}" "" "$os" "" "Linux ${linux:-未知} (${arch:-未知})" "$gray"
+    summary_line "SBShell 3.0" "$cyan" "提交 $build" ""
+    summary_line "${device:-未知}" "" "$os" "" "Linux ${linux:-未知} (${arch:-未知})" ""
     summary_line "sing-box ${version:-未知}" "" "$service" "$service_color" \
         "${mode:-模式未知}" "" "自启 $boot" "$boot_color"
-    summary_line "内核归属 $(core_owner)" "$gray" "管理入口 /usr/bin/sbshell" "$gray"
+    summary_line "内核归属 $(core_owner)" "" "管理入口 /usr/bin/sbshell" ""
     summary_line "系统内存 ${memory:-未知}" "" "进程内存 ${rss:-未知}" ""
     summary_line "开机时长 ${uptime:-未知}" "" "运行时长 ${elapsed:-未知}" ""
     summary_line "内核更新 $core_update" "$core_color" "脚本更新 $script_update" "$script_color" \
-        "定时更新 $schedule" "$gray"
+        "定时更新 $schedule" ""
 }

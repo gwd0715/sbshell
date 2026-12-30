@@ -1,7 +1,7 @@
 #!/bin/bash
 source "$(dirname "$0")/common.sh"
 begin
-[[ ! -e $ROOT/legacy-current ]] || fail '先在高级设置中还原旧 sb 入口，再卸载'
+[[ ! -e $ROOT/legacy-current ]] || fail '先选择“14 卸载 → 还原旧 sb 入口”，再卸载'
 [[ -f /usr/bin/sbshell && ! -L /usr/bin/sbshell ]] &&
     grep -Fxq '# sbshell release launcher' /usr/bin/sbshell || fail '启动器来源不明，已取消'
 [[ -d $ROOT/releases && ! -L $ROOT/releases && -s $ROOT/current ]] || fail '安装目录异常'
@@ -15,7 +15,7 @@ if [[ -f /etc/crontabs/root ]]; then
 fi
 if [[ -e /var/run/sbshell-tproxy.owner ]] ||
    { [[ -x $FW ]] && { "$FW" enabled || "$FW" running; }; }; then
-    fail '请先在代理模式中停用配套服务'
+    fail '请先在“4 配置文件管理 → 代理模式”中停用配套服务'
 fi
 confirm '卸载管理入口及已安装的脚本版本？保留内核、服务、网络、配置与备份。'
 if [[ -L /usr/bin/sb && $(readlink /usr/bin/sb) == sbshell ]]; then rm /usr/bin/sb; fi

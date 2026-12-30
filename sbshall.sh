@@ -199,7 +199,7 @@ mv -f "$stage/current" "$root/current"
 if [[ ! -e /usr/bin/sb && ! -L /usr/bin/sb ]]; then
     ln -s sbshell /usr/bin/sb || echo '请直接运行 /usr/bin/sbshell'
 elif [[ ! -L /usr/bin/sb ]]; then
-    echo '保留已有 sb，运行 /usr/bin/sbshell 在系统维护 → 高级设置中迁移'
+    echo '保留已有 sb，运行 /usr/bin/sbshell 在“12 更新管理脚本”中迁移旧入口'
 fi
 echo "已切换到 $sha，请重新运行 sbshell。未改动内核、服务和配置。"
 if [[ -e /etc/sing-box/scripts/menu.sh ]]; then
